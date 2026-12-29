@@ -90,6 +90,51 @@ See the python documentation of these functions (`help()`) for a detailed descri
 
 The contents and style of the parameter tables and LaTeX macros are configurable. See `example/example.py` and `example/config.yml`.
 
+### Parameter ranges and defaults
+
+Use `value` for the setting used in a particular run. You can also supply a
+`default` and a `range` independently of that setting.
+
+```json
+{
+    "dt": {
+        "latex": "$\\Delta t$",
+        "value": 0.125,
+        "default": 0.1,
+        "range": [0.05, 0.5],
+        "unit": "ms",
+        "description": "simulation time resolution",
+        "section": "simulation"
+    }
+}
+```
+
+Select the columns and the matching section in the table configuration.
+Use a four-column `longtable` in the LaTeX document for this example.
+
+```yaml
+params_table_columns:
+- field: latex
+  title: Parameter
+- field: [value, unit]
+  title: Value
+- field: [default, unit]
+  title: Default
+- field: [range, unit]
+  title: Range
+
+params_table_sections:
+- section: simulation
+```
+
+The range is a closed interval given by two finite numbers, lower bound first.
+Here it renders as `$[0.05,\,0.5]$` followed by the unit. A list in `value`
+remains a list. Defaults use the same formatting as values.
+
+If a parameter omits `range` or `default`, or sets it to `null`, that field
+and its immediately following unit are left blank. Existing table layouts
+need no changes unless you choose to display these fields.
+
 ## Example
 
 The example in the `example` folder demonstrates how to generate customized LaTeX macros and parameter tables from a toy parameter set. The full example can be run by executing

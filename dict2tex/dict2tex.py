@@ -5,6 +5,9 @@ Collection of functions used to convert parameter dictionaries into LaTeX code.
 
 """
 
+from math import isfinite as _isfinite
+from numbers import Real as _Real
+
 import numpy as np
 
 ##################################################
@@ -253,54 +256,42 @@ def tex_subtable(
 
     n_columns = len(table_columns)
 
-    f = open(texfile, "a")
-    if section_title != None:
-        f.write(
-            r"\multicolumn{%d}{|>{\columncolor{%s}}c|}{\textbf{%s}}\\"
-            % (n_columns, section_title_color, section_title)
-            + "\n"
-        )
-        f.write(r"\hline" + "\n")
+    with open(texfile, "a") as f:
+        if section_title is not None:
+            f.write(
+                r"\multicolumn{%d}{|>{\columncolor{%s}}c|}{\textbf{%s}}\\"
+                % (n_columns, section_title_color, section_title)
+                + "\n"
+            )
+            f.write(r"\hline" + "\n")
 
-    for k in pars_section:
-        for c in range(n_columns):
-            field = table_columns[c]["field"]
+        for key, parameter in pars_section.items():
+            cells = [
+                _tex_cell(key, parameter, column["field"], color, macro_prefix)
+                for column in table_columns
+            ]
+            f.write("  &  ".join(cells) + r"\\" + "\n")
+            f.write(r"\hline" + "\n")
 
-            ## turn field into a list unless it is already a list to avoid redundant code
-            if type(field) != list:
-                field = [field]
 
-            for cf, fld in enumerate(
-                field
-            ):  ## necessary to handle case where column consist of multiple fields
+def _tex_cell(key, parameter, fields, color, macro_prefix):
+    """Format a single field or a group such as [range, unit]."""
+    if not isinstance(fields, list):
+        fields = [fields]
 
-                ## field specific text formatting
-                prefix = ""
-                if fld == "key":
-                    value = k
-                elif fld == "macro":
-                    value = k
-                    prefix = macro_prefix
-                else:
-                    value = pars_section[k][fld]
-                fld_str = convert_field_to_tex_string(value, fld, prefix=prefix)
+    parts = []
+    for index, field in enumerate(fields):
+        # Omit an optional field and its associated unit together.
+        source = fields[index - 1] if field == "unit" and index else field
+        if source in ("range", "default") and parameter.get(source) is None:
+            continue
 
-                ## define text color
-                # f.write(r"\textcolor{%s}{%s}" % (color,fld_str))  ## not working with \verb
-                f.write(r"{\noindent\color{%s}{}%s}" % (color, fld_str))
+        value = key if field in ("key", "macro") else parameter[field]
+        prefix = macro_prefix if field == "macro" else ""
+        text = convert_field_to_tex_string(value, field, prefix=prefix)
+        parts.append(r"{\noindent\color{%s}{}%s}" % (color, text))
 
-                ## add space between fields combined in one column
-                if cf < len(field) - 1:
-                    f.write(r"\,")
-
-            ## add column separator
-            if c < n_columns - 1:
-                f.write(r"  &  ")
-
-        f.write(r"\\" + "\n")
-
-        f.write(r"\hline" + "\n")
-    f.close()
+    return r"\,".join(parts)
 
 
 ##################################################
@@ -329,6 +320,8 @@ def tex_table(
 
     table_columns: list(dict)
     List of dictionaries defining table columns (field and title).
+    Optional 'range' and 'default' fields are blank when absent. A range is
+    a pair of finite numbers [lower, upper]. Defaults are formatted like values.
 
     #table_column_widths: list(float) or None
     #List of relative columns widths. If None, column widths are automatically chosen by LaTeX.
@@ -372,6 +365,14 @@ def tex_table(
 ##################################################
 
 
+def _range_bound_to_tex(bound):
+    """Keep distinct endpoints distinct, including in scientific notation."""
+    number, _, power = str(bound).partition("e")
+    if power:
+        return r"%s \times 10^{%d}" % (number, int(power))
+    return number
+
+
 def convert_field_to_tex_string(field, field_type, prefix=""):
     """
     Converts a given parameter field into an appropriate LaTeX string with type dependent formatting.
@@ -382,7 +383,8 @@ def convert_field_to_tex_string(field, field_type, prefix=""):
     Parameter field to be converted to LaTeX string.
 
     field_type: str
-    Type of the parameter field, such as 'value', 'unit', 'description', 'section', 'key', 'macro'.
+    Type of the parameter field, such as 'value', 'default', 'range', 'unit',
+    'description', 'section', 'key', 'macro'.
 
     prefix: str
     Prefix to be used for macros (optional; default: '').
@@ -393,6 +395,22 @@ def convert_field_to_tex_string(field, field_type, prefix=""):
     LaTeX string.
 
     """
+
+    if field_type == "range":
+        if (
+            not isinstance(field, (list, tuple))
+            or len(field) != 2
+            or not all(
+                isinstance(x, _Real) and not isinstance(x, bool) and _isfinite(x)
+                for x in field
+            )
+            or field[0] > field[1]
+        ):
+            raise ValueError("range must contain two finite numbers with lower <= upper")
+        return r"$[%s,\,%s]$" % tuple(_range_bound_to_tex(x) for x in field)
+
+    if field_type == "default":
+        field_type = "value"
 
     # math mode for numerical values, simple string else
     if (
